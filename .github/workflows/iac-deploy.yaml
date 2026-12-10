@@ -1,52 +1,86 @@
-﻿name: "IaC Deploy"
+name: "IaC Deploy"
 
 on:
   push:
-    paths:
-      - 'iac/**'
     branches:
       - master
+    paths:
+      - 'iac/**'
+      - '.github/workflows/iac-deploy.yaml'
+  workflow_dispatch: # manual trigger
+
+# Needed for OIDC login to Azure
+permissions:
+  id-token: write
+  contents: read
+
+# Same group as deploy-app.yaml, so an infra deploy and an app deploy
+# never change the container app at the same time
+concurrency:
+  group: pca-dev-deploy
+  cancel-in-progress: false
+
+env:
+  LOCATION: eastasia
+  RESOURCE_GROUP: pca-rg
+  CONTAINER_APP: pca-razor-app-dev
 
 jobs:
-  terraform-deploy:
+  bicep-deploy:
     runs-on: ubuntu-latest
-    env:
-      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
-      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
-      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
-      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
-      TF_VERSION: 1.16.5
-    
+    environment: dev          # secrets live in the "dev" environment
     steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v3
+      - name: Checkout repo
+        uses: actions/checkout@v4
 
-      - name: Azure Login
-        uses: azure/login@v1
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Terraform install
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
+      - name: Bicep build / lint
+        run: |
+          az bicep install
+          az bicep build --file iac/main.bicep --stdout > /dev/null
+          az bicep build-params --file iac/dev.bicepparam --stdout > /dev/null
+        env:
+          SQL_PASS: ${{ secrets.SQL_PASS }}
 
-      - name: Terraform Init.
-        run: terraform init
-        working-directory: ./iac/
+      # Bicep has no "ignore_changes". Read the image that is running now and
+      # pass it in, so an infra deploy keeps the current app version.
+      - name: Keep current container image
+        run: |
+          IMAGE=$(az containerapp show -n "$CONTAINER_APP" -g "$RESOURCE_GROUP" \
+                  --query "properties.template.containers[0].image" -o tsv 2>/dev/null || true)
+          if [ -n "$IMAGE" ]; then
+            echo "Current image: $IMAGE"
+            echo "CONTAINER_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          else
+            echo "App not found yet - first deploy uses the quickstart image."
+          fi
 
-      - name: Terraform Validate
-        run: terraform validate
-        working-directory: ./iac/
+      - name: What-if (preview changes)
+        run: |
+          az deployment sub what-if \
+            --location "$LOCATION" \
+            --template-file iac/main.bicep \
+            --parameters iac/dev.bicepparam
+        env:
+          SQL_PASS: ${{ secrets.SQL_PASS }}
 
-      - name: Terraform Plan
-        run: terraform plan -var="sql_pass=${{ secrets.TF_VAR_DB_PASSWORD }}" -var="subscription_id=${{ secrets.TF_VAR_SUBSCRIPTION_ID }}" -out=tfplan
-        working-directory: ./iac/
-
-      - name: Terraform Apply
-        run: terraform apply -auto-approve tfplan
-        working-directory: ./iac/
+      - name: Deploy
+        run: |
+          az deployment sub create \
+            --name "iac-${{ github.run_number }}" \
+            --location "$LOCATION" \
+            --template-file iac/main.bicep \
+            --parameters iac/dev.bicepparam \
+            --query properties.outputs -o json
+        env:
+          SQL_PASS: ${{ secrets.SQL_PASS }}
 
       - name: Notify failure
         if: failure()
-        run: echo "Terraform apply failed for ${{ github.ref_name }}"
+        run: echo "::error::Bicep deployment failed for ${{ github.ref_name }}"

@@ -17,3 +17,4 @@ notes.txt
 
 iac/.terraform/providers/registry.terraform.io/hashicorp/azurerm/4.7.0/windows_amd64/LICENSE.txt
 iac/.terraform/providers/registry.terraform.io/hashicorp/azurerm/4.7.0/windows_amd64/terraform-provider-azurerm_v4.7.0_x5.exe
+iac/setup-azure-oidc.sh

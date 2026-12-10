@@ -1,83 +1,72 @@
 name: Build and Deploy APP to Azure
 
-# Controls when the action will run.
 on:
   push:
-    paths-ignore:
-      - 'iac/**'
-      - 'README.md'
-      - '**.md'
     branches:
       - master
+    paths-ignore:
+      - 'iac/**'
+      - '**.md'
+      - '.github/workflows/iac-deploy.yaml'
+  workflow_dispatch: # manual trigger
 
-# workflow of the pipeline    
+# Needed for OIDC login to Azure
+permissions:
+  id-token: write
+  contents: read
+
+# Same group as iac-deploy.yaml
+concurrency:
+  group: pca-dev-deploy
+  cancel-in-progress: false
+
+env:
+  RESOURCE_GROUP: pca-rg
+  ACR_NAME: pcaregistrydev
+  CONTAINER_APP: pca-razor-app-dev
+  IMAGE_NAME: pcaapp
+  DOCKERFILE: PharmaPOS.Dockerfile
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
-    outputs:
-      short_sha: ${{ steps.vars.outputs.short_sha }}
+    environment: dev
     steps:
       - name: Checkout repository
-        id: github
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
-      - name: Setup Razor App .NET
-        uses: actions/setup-dotnet@v2
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
         with:
-          dotnet-version: '10.0.x'
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Configure Azure ACR
-        uses: azure/docker-login@v2
-        with:
-          login-server: ${{ vars.ACR_SERVER }}
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
+      # Uses the OIDC identity (needs AcrPush) - no ACR username/password.
+      - name: Log in to ACR
+        run: az acr login --name "$ACR_NAME"
 
-      - name: SHA of the commit
-        id: vars
+      - name: Build and push image
+        id: image
         run: |
-          calculatedSha=$(git rev-parse --short ${{ github.sha }})
-          echo "::set-output name=short_sha::$calculatedSha"
+          SHORT_SHA=$(git rev-parse --short "$GITHUB_SHA")
+          REGISTRY=$(az acr show -n "$ACR_NAME" --query loginServer -o tsv)
+          IMAGE="$REGISTRY/$IMAGE_NAME:$SHORT_SHA"
+          docker build -f "$DOCKERFILE" -t "$IMAGE" -t "$REGISTRY/$IMAGE_NAME:latest" .
+          docker push "$REGISTRY/$IMAGE_NAME" --all-tags
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push Docker image to ACR
-        env:
-          ACR_REGISTRY: ${{ vars.ACR_SERVER }}
-          IMAGE_TAG: ${{ steps.vars.outputs.short_sha }}
+      # Env vars, DB connection secret, ingress and ACR pull identity are
+      # already set by Bicep - here we only swap the image.
+      - name: Deploy new image to Container App
         run: |
-          docker build -f PharmaPOS.Dockerfile -t $ACR_REGISTRY/pcaapp:$IMAGE_TAG -t $ACR_REGISTRY/pcaapp:latest .
-          docker push $ACR_REGISTRY/pcaapp --all-tags
-  
-  
-  
-  
-  deploy-container-to-ACS:
-    runs-on: ubuntu-latest
-    needs: build-and-deploy
-    
-    steps:
-      - name: Login to Azure
-        uses: azure/login@v1
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          az containerapp update \
+            --name "$CONTAINER_APP" \
+            --resource-group "$RESOURCE_GROUP" \
+            --image "${{ steps.image.outputs.image }}"
 
-      - name: build and deploy to ACR
-        uses: azure/container-apps-deploy-action@v1
-        env:
-          IMAGE_TAG: ${{ needs.build-and-deploy.outputs.short_sha }}
-          ACR_SERVER: ${{ vars.ACR_SERVER }}
-          PASSWORD: ${{ secrets.DB_CONN }}
-        with:
-          registryUrl: ${{ vars.ACR_SERVER }}
-          registryUsername: ${{ secrets.ACR_USERNAME }}
-          registryPassword: ${{ secrets.ACR_PASSWORD }}
-          imageToDeploy: $ACR_SERVER/pcaapp:$IMAGE_TAG
-          targetPort: 8080
-          ingress: external
-          containerAppName: pca-razor-app-dev
-          containerAppEnvironment: pcaappenvdev
-          resourceGroup: pca-rg
-          environmentVariables: >
-            ASPNETCORE_ENVIRONMENT=Development 
-            ASPNETCORE_URLS=http://+:8080 
-            ConnectionStrings__DefaultConnection=$PASSWORD  
-  
+      - name: Show app URL
+        run: |
+          FQDN=$(az containerapp show -n "$CONTAINER_APP" -g "$RESOURCE_GROUP" \
+                 --query properties.configuration.ingress.fqdn -o tsv)
+          echo "### Deployed: https://$FQDN" >> "$GITHUB_STEP_SUMMARY"
