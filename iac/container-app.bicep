@@ -37,7 +37,7 @@ resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 }
 
 // ---- The container app ----
-resource app 'Microsoft.App/containerApps@2026-07-01' = {
+resource app 'Microsoft.App/containerApps@2025-01-01' = {
   name: appName
   location: location
   tags: tags

@@ -8,7 +8,7 @@ resource law 'Microsoft.OperationalInsights/workspaces@2026-03-01' existing = {
   name: logAnalyticsWorkspaceName
 }
 
-resource appEnv 'Microsoft.App/managedEnvironments@2026-07-01' = {
+resource appEnv 'Microsoft.App/managedEnvironments@2025-01-01' = {
   name: 'pcaappenv${envId}'
   location: location
   tags: tags
