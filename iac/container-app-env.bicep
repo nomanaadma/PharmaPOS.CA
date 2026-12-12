@@ -1,4 +1,3 @@
-// container-app-env.bicep  (replaces azure-container-app-env.tf)
 param location string
 param envId string
 param tags object

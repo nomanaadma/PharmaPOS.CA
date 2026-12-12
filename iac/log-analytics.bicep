@@ -1,4 +1,3 @@
-// log-analytics.bicep  (replaces azure-law.tf)
 param location string
 param envId string
 param tags object

@@ -1,4 +1,3 @@
-// postgresql.bicep  (replaces azure-sql-db.tf)
 param location string
 param envId string
 param tags object
@@ -14,7 +13,7 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2026-10-01' = {
   location: location
   tags: tags
   sku: {
-    name: 'Standard_B1ms' // Terraform "B_Standard_B1ms"
+    name: 'Standard_B1ms'
     tier: 'Burstable'
   }
   properties: {
@@ -22,13 +21,11 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2026-10-01' = {
     administratorLogin: adminLogin
     administratorLoginPassword: adminPassword
     storage: {
-      storageSizeGB: 32 // Terraform storage_mb = 32768
+      storageSizeGB: 32
     }
     highAvailability: {
       mode: 'Disabled'
     }
-    // availabilityZone is not set, so Azure picks one and Bicep never
-    // tries to change it (same effect as Terraform's ignore_changes = [zone]).
   }
 }
 
@@ -41,7 +38,6 @@ resource db 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2026-10-01' = {
   }
 }
 
-// 0.0.0.0 - 0.0.0.0 = "Allow public access from any Azure service"
 resource allowAzure 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2026-10-01' = {
   parent: server
   name: 'all_azure'

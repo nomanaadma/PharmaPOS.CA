@@ -7,15 +7,12 @@ on:
     paths:
       - 'iac/**'
       - '.github/workflows/iac-deploy.yaml'
-  workflow_dispatch: # manual trigger
+  workflow_dispatch:
 
-# Needed for OIDC login to Azure
 permissions:
   id-token: write
   contents: read
 
-# Same group as deploy-app.yaml, so an infra deploy and an app deploy
-# never change the container app at the same time
 concurrency:
   group: pca-dev-deploy
   cancel-in-progress: false
@@ -28,7 +25,7 @@ env:
 jobs:
   bicep-deploy:
     runs-on: ubuntu-latest
-    environment: dev          # secrets live in the "dev" environment
+    environment: dev          
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -48,8 +45,6 @@ jobs:
         env:
           SQL_PASS: ${{ secrets.SQL_PASS }}
 
-      # Bicep has no "ignore_changes". Read the image that is running now and
-      # pass it in, so an infra deploy keeps the current app version.
       - name: Keep current container image
         run: |
           IMAGE=$(az containerapp show -n "$CONTAINER_APP" -g "$RESOURCE_GROUP" \

@@ -1,4 +1,3 @@
-// container-app.bicep  (replaces azure-container-apps.tf)
 param location string
 param envId string
 param tags object
@@ -12,7 +11,6 @@ param dbConnectionString string
 
 var appName = 'pca-razor-app-${envId}'
 
-// ---- Identity the app uses to pull images from ACR (no ACR password) ----
 resource acr 'Microsoft.ContainerRegistry/registries@2025-11-01' existing = {
   name: acrName
 }
@@ -23,7 +21,6 @@ resource pullIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-
   tags: tags
 }
 
-// Built-in role "AcrPull"
 var acrPullRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
 
 resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
@@ -36,7 +33,6 @@ resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-// ---- The container app ----
 resource app 'Microsoft.App/containerApps@2025-01-01' = {
   name: appName
   location: location

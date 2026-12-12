@@ -8,14 +8,12 @@ on:
       - 'iac/**'
       - '**.md'
       - '.github/workflows/iac-deploy.yaml'
-  workflow_dispatch: # manual trigger
+  workflow_dispatch: 
 
-# Needed for OIDC login to Azure
 permissions:
   id-token: write
   contents: read
 
-# Same group as iac-deploy.yaml
 concurrency:
   group: pca-dev-deploy
   cancel-in-progress: false
@@ -26,7 +24,7 @@ env:
   CONTAINER_APP: pca-razor-app-dev
   IMAGE_NAME: pcaapp
   DOCKERFILE: PharmaPOS.Dockerfile
-  APP_API_VERSION: '2025-01-01'   # keep in sync with container-app.bicep
+  APP_API_VERSION: '2025-01-01'
 
 jobs:
   build-and-deploy:
@@ -43,7 +41,6 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Uses the OIDC identity (needs AcrPush) - no ACR username/password.
       - name: Log in to ACR
         run: az acr login --name "$ACR_NAME"
 
@@ -57,13 +54,7 @@ jobs:
           docker push "$REGISTRY/$IMAGE_NAME" --all-tags
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
-      # Swap the image with a PATCH that sends ONLY the container template.
-      # Do NOT use `az containerapp update`: it reads the app first, gets
-      # registries = null back from the API, writes that null back and wipes
-      # the ACR pull identity. A PATCH leaves the registry setting untouched.
-      #
-      # The containers list is replaced as a whole, so env and resources must
-      # be repeated here. KEEP THEM IN SYNC with iac/container-app.bicep.
+      
       - name: Deploy new image (PATCH)
         env:
           IMAGE: ${{ steps.image.outputs.image }}

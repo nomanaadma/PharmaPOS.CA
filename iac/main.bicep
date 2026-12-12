@@ -1,9 +1,3 @@
-// =============================================================================
-// main.bicep  (replaces setup.tf + vars.tf + resource-group.tf)
-// Deployed at SUBSCRIPTION scope because it creates the resource group.
-//   az deployment sub create -l eastasia -f iac/main.bicep -p iac/dev.bicepparam
-// No backend / state file is needed: Azure itself is the "state".
-// =============================================================================
 targetScope = 'subscription'
 
 @description('The environment id')
